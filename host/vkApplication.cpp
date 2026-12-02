@@ -8,47 +8,6 @@
 
 static const char* kValidationLayers[] { "VK_LAYER_KHRONOS_validation" };
 
-static void debugPrintExtensions()
-{
-	try
-	{
-		VkResult vkResult;
-
-		uint32_t extensionCount = 0;
-		vkResult = vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount, nullptr);
-		assert(vkResult == VK_SUCCESS);
-
-		std::vector<VkExtensionProperties> extensions(extensionCount);
-		vkResult = vkEnumerateInstanceExtensionProperties(nullptr, &extensionCount, extensions.data());
-		assert(vkResult == VK_SUCCESS);
-
-		for (const VkExtensionProperties& prop : extensions)
-		{
-			std::cout << prop.extensionName << " : " << prop.specVersion << '\n';
-		}
-		std::cout << '\n';
-	}
-	catch (const std::exception& ex)
-	{
-		std::cerr << ex.what() << '\n';
-	}
-}
-
-static GLFWwindow* makeWindow()
-{
-	auto glfwStatus = glfwInit();
-	assert(glfwStatus == GLFW_TRUE);
-	if (glfwStatus != GLFW_TRUE)
-	{
-		throw std::runtime_error("glfwInit failed");
-	}
-
-	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-	glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
-
-	return glfwCreateWindow(vkApplication::kWidth, vkApplication::kHeight, "Vulkan window", nullptr, nullptr);
-}
-
 static bool checkValidationLayerSupport()
 {
 	uint32_t layerCount;
@@ -71,6 +30,18 @@ static void fillGlfwRequiredInstanceExtensions(VkInstanceCreateInfo& createInfo)
 	glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
 	createInfo.enabledExtensionCount = glfwExtensionCount;
 	createInfo.ppEnabledExtensionNames = glfwExtensions;
+}
+
+static GLFWwindow* makeWindow()
+{
+	auto glfwStatus = glfwInit();
+	assert(glfwStatus == GLFW_TRUE);
+	
+	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+	glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+
+	GLFWwindow* result = glfwCreateWindow(vkApplication::kWidth, vkApplication::kHeight, "Vulkan window", nullptr, nullptr);
+	return result;
 }
 
 static VkInstance makeVulkanInstance()
@@ -100,84 +71,171 @@ static VkInstance makeVulkanInstance()
 	VkInstance vkInstance;
 	VkResult vkResult = vkCreateInstance(&createInfo, nullptr, &vkInstance);
 	assert(vkResult == VK_SUCCESS);
-	if (vkResult != VK_SUCCESS)
-	{
-		throw std::runtime_error("vkCreateInstance failed");
-	}
 	
 	return vkInstance;
 }
 
-static VkPhysicalDevice findPhysicalDevice(VkInstance vkInstance)
+static VkSurfaceKHR createSurface(VkInstance vkInstance, GLFWwindow* window)
 {
-	uint32_t deviceCount = 0;
-	vkEnumeratePhysicalDevices(vkInstance, &deviceCount, nullptr);
+	VkSurfaceKHR vkSurface;
 
-	std::vector<VkPhysicalDevice> devices(deviceCount);
-	vkEnumeratePhysicalDevices(vkInstance, &deviceCount, devices.data());
+	VkResult vkResult = glfwCreateWindowSurface(vkInstance, window, nullptr, &vkSurface);
+	assert(vkResult == VK_SUCCESS);
 
-	std::cout << "Topology\n";
-	for (const VkPhysicalDevice& device : devices)
-	{
-		VkPhysicalDeviceProperties deviceProperties;
-		vkGetPhysicalDeviceProperties(device, &deviceProperties);
-
-		std::cout << "Device name: \t" << deviceProperties.deviceName << '\n';
-
-		uint32_t queueFamilyCount = 0;
-		vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, nullptr);
-
-		std::vector<VkQueueFamilyProperties> queueFamilies(queueFamilyCount);
-		vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, queueFamilies.data());
-		std::cout << "\tSupported queue families\n";
-
-		for (uint32_t i = 0; i != queueFamilyCount; ++i)
-		{
-			const VkQueueFamilyProperties& queueFamily = queueFamilies[i];
-			std::cout << "\t\tFamily #" << i << '\n';
-			std::cout << "\t\t\tFlags\n";
-			if (queueFamily.queueFlags & VK_QUEUE_GRAPHICS_BIT) std::cout << "\t\t\t\tVK_QUEUE_GRAPHICS_BIT\n";
-			if (queueFamily.queueFlags & VK_QUEUE_COMPUTE_BIT) std::cout << "\t\t\t\tVK_QUEUE_COMPUTE_BIT\n";
-			if (queueFamily.queueFlags & VK_QUEUE_TRANSFER_BIT) std::cout << "\t\t\t\tVK_QUEUE_TRANSFER_BIT\n";
-			if (queueFamily.queueFlags & VK_QUEUE_SPARSE_BINDING_BIT) std::cout << "\t\t\t\tVK_QUEUE_SPARSE_BINDING_BIT\n";
-			if (queueFamily.queueFlags & VK_QUEUE_PROTECTED_BIT) std::cout << "\t\t\t\tVK_QUEUE_PROTECTED_BIT\n";
-			if (queueFamily.queueFlags & VK_QUEUE_VIDEO_DECODE_BIT_KHR) std::cout << "\t\t\t\tVK_QUEUE_VIDEO_DECODE_BIT_KHR\n";
-			if (queueFamily.queueFlags & VK_QUEUE_VIDEO_ENCODE_BIT_KHR) std::cout << "\t\t\t\tVK_QUEUE_VIDEO_ENCODE_BIT_KHR\n";
-			if (queueFamily.queueFlags & VK_QUEUE_OPTICAL_FLOW_BIT_NV) std::cout << "\t\t\t\tVK_QUEUE_OPTICAL_FLOW_BIT_NV\n";
-			if (queueFamily.queueFlags & VK_QUEUE_DATA_GRAPH_BIT_ARM) std::cout << "\t\t\t\tVK_QUEUE_DATA_GRAPH_BIT_ARM\n";
-
-			std::cout << "\t\t\tQueue count: " << queueFamily.queueCount << '\n';
-
-			std::cout << '\n';
-		}
-	}
-
-	return devices.front();
+	return vkSurface;
 }
 
-static VkDevice createLogicalDevice(VkPhysicalDevice vkPhysDevice)
+struct SwapChainSupportDetails
 {
+	VkSurfaceCapabilitiesKHR capabilities;
+	std::vector<VkSurfaceFormatKHR> formats;
+	std::vector<VkPresentModeKHR> presentModes;
+};
+
+SwapChainSupportDetails querySwapChainSupport(VkPhysicalDevice vkPhysDevice, VkSurfaceKHR vkSurface)
+{
+	VkResult vkResult;
+
+	SwapChainSupportDetails details;
+	vkResult = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(vkPhysDevice, vkSurface, &details.capabilities);
+	assert(vkResult == VK_SUCCESS);
+
+	uint32_t formatCount;
+	vkResult =vkGetPhysicalDeviceSurfaceFormatsKHR(vkPhysDevice, vkSurface, &formatCount, nullptr);
+	assert(vkResult == VK_SUCCESS);
+
+	assert(formatCount != 0);
+	details.formats.resize(formatCount);
+	vkGetPhysicalDeviceSurfaceFormatsKHR(vkPhysDevice, vkSurface, &formatCount, details.formats.data());
+
+	uint32_t presentModeCount;
+	vkGetPhysicalDeviceSurfacePresentModesKHR(vkPhysDevice, vkSurface, &presentModeCount, nullptr);
+
+	assert(presentModeCount != 0);
+	details.presentModes.resize(presentModeCount);
+	vkGetPhysicalDeviceSurfacePresentModesKHR(vkPhysDevice, vkSurface, &presentModeCount, details.presentModes.data());
+
+	return details;
+}
+
+VkSwapchainKHR makeSwapChain(VkPhysicalDevice vkPhysDevice, VkDevice vkDevice, VkSurfaceKHR vkSurface)
+{
+	SwapChainSupportDetails details = querySwapChainSupport(vkPhysDevice, vkSurface);
+
+	auto it = std::find_if(details.formats.begin(), details.formats.end(), [](const VkSurfaceFormatKHR& format)
+	{
+		return format.colorSpace == VK_COLORSPACE_SRGB_NONLINEAR_KHR && format.format == VK_FORMAT_R8G8B8A8_UNORM;
+	});
+
+	if (it == details.formats.end())
+		it = details.formats.begin();
+	
+
+	VkSwapchainCreateInfoKHR swapchainCreateInfo{};
+	swapchainCreateInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+	swapchainCreateInfo.surface = vkSurface;
+	swapchainCreateInfo.minImageCount = std::max(details.capabilities.minImageCount, std::min(details.capabilities.minImageCount + 1, details.capabilities.maxImageCount));
+	swapchainCreateInfo.imageFormat = it->format;
+	swapchainCreateInfo.imageColorSpace = it->colorSpace;
+	swapchainCreateInfo.imageExtent = details.capabilities.currentExtent;
+	swapchainCreateInfo.imageArrayLayers = 1;
+	swapchainCreateInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+	swapchainCreateInfo.preTransform = details.capabilities.currentTransform;
+	swapchainCreateInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+	swapchainCreateInfo.presentMode = details.presentModes.front();
+	swapchainCreateInfo.clipped = VK_TRUE;
+	swapchainCreateInfo.oldSwapchain = VK_NULL_HANDLE;
+
+	VkSwapchainKHR vkSwapchain;
+	VkResult vkResult = vkCreateSwapchainKHR(vkDevice, &swapchainCreateInfo, nullptr, &vkSwapchain);
+	assert(vkResult == VK_SUCCESS);
+
+	return vkSwapchain;
+}
+
+std::tuple<VkPhysicalDevice, VkDevice, VkQueue, VkQueue, VkSwapchainKHR> createDevice(VkInstance vkInstance, VkSurfaceKHR vkSurface)
+{
+	VkResult vkResult;
+
+	uint32_t deviceCount = 0;
+	vkResult = vkEnumeratePhysicalDevices(vkInstance, &deviceCount, nullptr);
+	assert(vkResult == VK_SUCCESS);
+
+	std::vector<VkPhysicalDevice> devices(deviceCount);
+	vkResult = vkEnumeratePhysicalDevices(vkInstance, &deviceCount, devices.data());
+	assert(vkResult == VK_SUCCESS);
+
+	static const char* kRequiredDeviceExtensions[] =
+	{
+		VK_KHR_SWAPCHAIN_EXTENSION_NAME
+	};
+
+	auto physDeviceIt = std::find_if(devices.begin(), devices.end(), [](const VkPhysicalDevice& vkPhysDevice)
+	{
+		VkResult vkResult;
+
+		uint32_t extensionCount;
+		vkResult = vkEnumerateDeviceExtensionProperties(vkPhysDevice, nullptr, &extensionCount, nullptr);
+		assert(vkResult == VK_SUCCESS);
+
+		std::vector<VkExtensionProperties> availableExtensions(extensionCount);
+		vkResult = vkEnumerateDeviceExtensionProperties(vkPhysDevice, nullptr, &extensionCount, availableExtensions.data());
+		assert(vkResult == VK_SUCCESS);
+
+		return std::all_of(std::begin(kRequiredDeviceExtensions), std::end(kRequiredDeviceExtensions), [&](const char* ext)
+		{
+			return std::any_of(availableExtensions.begin(), availableExtensions.end(), [&](const VkExtensionProperties& extension)
+			{
+				return std::string_view(ext) == std::string_view(extension.extensionName);
+			});
+		});
+	});
+	assert(physDeviceIt != devices.end());
+
+	VkPhysicalDevice vkPhysDevice = *physDeviceIt;
+
+	VkPhysicalDeviceProperties deviceProperties;
+	vkGetPhysicalDeviceProperties(vkPhysDevice, &deviceProperties);
+	std::cout << "Device name: \t" << deviceProperties.deviceName << '\n';
+
 	uint32_t queueFamilyCount = 0;
 	vkGetPhysicalDeviceQueueFamilyProperties(vkPhysDevice, &queueFamilyCount, nullptr);
 	std::vector<VkQueueFamilyProperties> queueFamilies(queueFamilyCount);
 	vkGetPhysicalDeviceQueueFamilyProperties(vkPhysDevice, &queueFamilyCount, queueFamilies.data());
 
-	auto it = std::find_if(queueFamilies.begin(), queueFamilies.end(), [](const VkQueueFamilyProperties& prop)
+	auto graphicsQueueFamilyIt = std::find_if(queueFamilies.begin(), queueFamilies.end(), [](const VkQueueFamilyProperties& prop)
 	{
 		return (prop.queueFlags & VkQueueFlagBits::VK_QUEUE_GRAPHICS_BIT) != 0;
 	});
-	assert(it != queueFamilies.end());
-	if (it == queueFamilies.end())
+	auto presentQueueFamilyIt = std::find_if(queueFamilies.begin(), queueFamilies.end(), [&](const VkQueueFamilyProperties& prop)
 	{
-		throw std::runtime_error("finding VK_QUEUE_GRAPHICS queue family failed");
-	}
+		uint32_t index = static_cast<uint32_t>(&prop - queueFamilies.data());
+		VkBool32 presentSupport = VK_FALSE;
+		vkGetPhysicalDeviceSurfaceSupportKHR(vkPhysDevice, index, vkSurface, &presentSupport);
+
+		return presentSupport == VK_TRUE;
+	});
+	assert(graphicsQueueFamilyIt != queueFamilies.end());
+	assert(presentQueueFamilyIt != queueFamilies.end());
 
 	static const float kQueuePriorities[] = { 1.0f };
-	VkDeviceQueueCreateInfo queueCreateInfo{};
-	queueCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-	queueCreateInfo.queueFamilyIndex = static_cast<uint32_t>(std::distance(queueFamilies.begin(), it));
-	queueCreateInfo.queueCount = 1;
-	queueCreateInfo.pQueuePriorities = kQueuePriorities;
+	VkDeviceQueueCreateInfo queueCreateInfos[2] = {};
+	for (VkDeviceQueueCreateInfo& queueCreateInfo : queueCreateInfos)
+	{
+		queueCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+		queueCreateInfo.queueCount = static_cast<uint32_t>(std::distance(std::begin(kQueuePriorities), std::end(kQueuePriorities)));
+		queueCreateInfo.pQueuePriorities = kQueuePriorities;
+	}
+
+	if (graphicsQueueFamilyIt == presentQueueFamilyIt)
+	{
+		queueCreateInfos[0].queueFamilyIndex = queueCreateInfos[1].queueFamilyIndex = static_cast<uint32_t>(std::distance(queueFamilies.begin(), graphicsQueueFamilyIt));
+	}
+	else
+	{
+		queueCreateInfos[0].queueFamilyIndex = static_cast<uint32_t>(std::distance(queueFamilies.begin(), graphicsQueueFamilyIt));
+		queueCreateInfos[1].queueFamilyIndex = static_cast<uint32_t>(std::distance(queueFamilies.begin(), presentQueueFamilyIt));
+	}
 
 
 	VkPhysicalDeviceFeatures deviceFeatures;
@@ -185,34 +243,52 @@ static VkDevice createLogicalDevice(VkPhysicalDevice vkPhysDevice)
 
 	VkDeviceCreateInfo createInfo{};
 	createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-	createInfo.queueCreateInfoCount = 1;
-	createInfo.pQueueCreateInfos = &queueCreateInfo;
+	createInfo.queueCreateInfoCount = graphicsQueueFamilyIt == presentQueueFamilyIt ? 1 : 2;
+	createInfo.pQueueCreateInfos = queueCreateInfos;
 	createInfo.pEnabledFeatures = &deviceFeatures;
+	createInfo.enabledExtensionCount = static_cast<uint32_t>(std::distance(std::begin(kRequiredDeviceExtensions), std::end(kRequiredDeviceExtensions)));
+	createInfo.ppEnabledExtensionNames = kRequiredDeviceExtensions;
 
 	VkDevice vkDevice;
-	VkResult vkResult = vkCreateDevice(vkPhysDevice, &createInfo, nullptr, &vkDevice);
+	vkResult = vkCreateDevice(vkPhysDevice, &createInfo, nullptr, &vkDevice);
 	assert(vkResult == VK_SUCCESS);
-	if (vkResult != VK_SUCCESS)
-	{
-		throw std::runtime_error("vkCreateDevice failed");
-	}
 
-	return vkDevice;
+	VkQueue vkQueue;
+	vkGetDeviceQueue(vkDevice, queueCreateInfos[0].queueFamilyIndex, 0, &vkQueue);
+	VkQueue vkPresentQueue;
+	vkGetDeviceQueue(vkDevice, queueCreateInfos[1].queueFamilyIndex, 0, &vkPresentQueue);
+
+	VkSwapchainKHR vkSwapChain = makeSwapChain(vkPhysDevice, vkDevice, vkSurface);
+
+	return std::make_tuple(vkPhysDevice, vkDevice, vkQueue, vkPresentQueue, vkSwapChain);
 }
 
 vkApplication::vkApplication()
 {
-	debugPrintExtensions();
-
 	_window = makeWindow();
 	_vkInstance = makeVulkanInstance();
-	_vkPhysDevice = findPhysicalDevice(_vkInstance);
-	_vkDevice = createLogicalDevice(_vkPhysDevice);
+	_vkSurface = createSurface(_vkInstance, _window);
+
+	std::tie(_vkPhysDevice, _vkDevice, _vkQueue, _vkPresentQueue, _vkSwapchain) = createDevice(_vkInstance, _vkSurface);
+
+	{
+		VkResult vkResult;
+		uint32_t imageCount;
+
+		vkResult = vkGetSwapchainImagesKHR(_vkDevice, _vkSwapchain, &imageCount, nullptr);
+		assert(vkResult == VK_SUCCESS);
+		_vkSwapchainImages.resize(imageCount);
+		
+		vkResult = vkGetSwapchainImagesKHR(_vkDevice, _vkSwapchain, &imageCount, _vkSwapchainImages.data());
+		assert(vkResult == VK_SUCCESS);
+	}
 }
 
 vkApplication::~vkApplication()
 {
+	vkDestroySwapchainKHR(_vkDevice, _vkSwapchain, nullptr);
 	vkDestroyDevice(_vkDevice, nullptr);
+	vkDestroySurfaceKHR(_vkInstance, _vkSurface, nullptr);
 	vkDestroyInstance(_vkInstance, nullptr);
 	glfwDestroyWindow(_window);
 	glfwTerminate();
