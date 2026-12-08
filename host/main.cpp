@@ -3,12 +3,12 @@
 #include <stdexcept>
 #include <iostream>
 
-int main()
+int main(int, char**)
 {
 	try
 	{
-		vkApplication app;
-		app.run();
+		auto app = IApplication::make();
+		app->run();
 	}
 	catch (const std::exception& ex)
 	{

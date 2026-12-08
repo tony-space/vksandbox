@@ -18,7 +18,7 @@ add_executable(${PROJECT_NAME} ${SRC})
 
 target_precompile_headers(${PROJECT_NAME} PRIVATE pch.hpp)
 
-set_property(TARGET ${PROJECT_NAME} PROPERTY CXX_STANDARD 17)
+set_property(TARGET ${PROJECT_NAME} PROPERTY CXX_STANDARD 20)
 set_property(TARGET ${PROJECT_NAME} PROPERTY CXX_STANDARD_REQUIRED true)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE CXX_FLAGS glfw glm::glm Vulkan::Vulkan)
