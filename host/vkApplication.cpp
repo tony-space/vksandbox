@@ -151,7 +151,7 @@ static auto make_device(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::
 
 	static const float kQueuePriorities[] = { 1.0f };
 
-	vk::DeviceCreateInfo deviceCreateInfo{};
+	vk::raii::Device vkDevice(nullptr);
 	if (graphicsQueueIdx != presentQueueIdx)
 	{
 		vk::DeviceQueueCreateInfo deviceQueueCreateInfo[2] =
@@ -160,15 +160,16 @@ static auto make_device(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::
 			{{}, presentQueueIdx, 1, kQueuePriorities}
 		};
 
-		deviceCreateInfo = vk::DeviceCreateInfo({}, deviceQueueCreateInfo);
+		vk::DeviceCreateInfo deviceCreateInfo = vk::DeviceCreateInfo({}, deviceQueueCreateInfo);
+		vkDevice = vk::raii::Device(vkPhysDevice, deviceCreateInfo);
 	}
 	else
 	{
 		vk::DeviceQueueCreateInfo deviceQueueCreateInfo({}, graphicsQueueIdx, 1, kQueuePriorities);
-		deviceCreateInfo = vk::DeviceCreateInfo({}, deviceQueueCreateInfo);
+		vk::DeviceCreateInfo deviceCreateInfo = vk::DeviceCreateInfo({}, deviceQueueCreateInfo);
+		vkDevice = vk::raii::Device(vkPhysDevice, deviceCreateInfo);
 	}
 
-	vk::raii::Device vkDevice (vkPhysDevice, deviceCreateInfo);
 	vk::raii::Queue vkQueue(vkDevice.getQueue(graphicsQueueIdx, 0));
 	vk::raii::Queue vkPresentQueue(vkDevice.getQueue(presentQueueIdx, 0));
 
@@ -211,14 +212,19 @@ private:
 	vk::raii::Queue _vkPresentQueue{ nullptr };
 };
 
-std::unique_ptr<IApplication> IApplication::make()
+std::unique_ptr<IApplication, void (*)(IApplication*)> IApplication::make()
 {
 	auto glfwStatus = glfwInit();
 	assert(glfwStatus == GLFW_TRUE);
 
 	try
 	{
-		return std::make_unique<VkApplication>();
+		//return std::make_unique<VkApplication>();
+		return std::unique_ptr<IApplication, void (*)(IApplication*)>(new VkApplication(), +[](IApplication* app)
+		{
+			delete app;
+			glfwTerminate();
+		});
 	}
 	catch (...)
 	{
