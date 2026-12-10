@@ -1,4 +1,5 @@
 #include "vkApplication.hpp"
+#include "vulkan/vulkan.hpp"
 
 #include <vulkan/vulkan.hpp>
 #include <vulkan/vulkan_raii.hpp>
@@ -250,43 +251,53 @@ VkApplication::DeviceQueueInfo VkApplication::make_device(const vk::raii::Physic
 
 vk::raii::SwapchainKHR VkApplication::make_swapchain(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::raii::SurfaceKHR& vkSurface, const DeviceQueueInfo& deviceQueueInfo)
 {
-	vk::SurfaceCapabilitiesKHR surfaceCapabilites = vkPhysDevice.getSurfaceCapabilitiesKHR(vkSurface);
+	vk::SurfaceCapabilitiesKHR surfaceCapabilities = vkPhysDevice.getSurfaceCapabilitiesKHR(vkSurface);
 	std::vector<vk::SurfaceFormatKHR> surfaceFormats = vkPhysDevice.getSurfaceFormatsKHR(vkSurface);
 	std::vector<vk::PresentModeKHR> presentModes = vkPhysDevice.getSurfacePresentModesKHR(vkSurface);
 
-    static constexpr vk::Format kPreferredFormats[]
-    {
-        vk::Format::eR8G8B8A8Unorm,
-        vk::Format::eB8G8R8A8Unorm
-    };
-    
-    std::vector<vk::SurfaceFormatKHR>::const_iterator surfaceFormatIt = surfaceFormats.begin();
-    for (const auto& preferredFormat : kPreferredFormats)
-    {
-        auto it = std::ranges::find_if(surfaceFormats, [&](const vk::SurfaceFormatKHR& surfaceFormat)
-        {
-            return vk::ColorSpaceKHR::eSrgbNonlinear == surfaceFormat.colorSpace && preferredFormat == surfaceFormat.format;
-        });
-        
-        if (it != surfaceFormats.end())
-        {
-            surfaceFormatIt = it;
-            break;
-        }
-    }
+	static constexpr vk::Format kPreferredFormats[]
+	{
+		vk::Format::eR8G8B8A8Unorm,
+		vk::Format::eB8G8R8A8Unorm
+	};
+
+	std::vector<vk::SurfaceFormatKHR>::const_iterator surfaceFormatIt = surfaceFormats.begin();
+	for (const auto& preferredFormat : kPreferredFormats)
+	{
+		auto it = std::ranges::find_if(surfaceFormats, [&](const vk::SurfaceFormatKHR& surfaceFormat)
+		{
+			return vk::ColorSpaceKHR::eSrgbNonlinear == surfaceFormat.colorSpace && preferredFormat == surfaceFormat.format;
+		});
+
+		if (it != surfaceFormats.end())
+		{
+			surfaceFormatIt = it;
+			break;
+		}
+	}
+
+	vk::Extent2D swapchainExtent = surfaceCapabilities.currentExtent;
+	if (swapchainExtent.width == (std::numeric_limits<uint32_t>::max)())
+	{
+		swapchainExtent.width = std::max(surfaceCapabilities.minImageExtent.width, std::min(surfaceCapabilities.maxImageExtent.width, static_cast<uint32_t>(kWidth)));
+	}
+	if (swapchainExtent.height == (std::numeric_limits<uint32_t>::max)())
+	{
+		swapchainExtent.height = std::max(surfaceCapabilities.minImageExtent.height, std::min(surfaceCapabilities.maxImageExtent.height, static_cast<uint32_t>(kHeight)));
+	}
 
 	uint32_t queueIndices[] = { deviceQueueInfo.graphicsQueueIndex, deviceQueueInfo.presentQueueIndex };
 	vk::SwapchainCreateInfoKHR swapchainCreateInfo({},
 		vkSurface,
-		std::max(surfaceCapabilites.minImageCount, std::min(surfaceCapabilites.minImageCount + 1, surfaceCapabilites.maxImageCount)),
+		std::max(surfaceCapabilities.minImageCount, std::min(surfaceCapabilities.minImageCount + 1, surfaceCapabilities.maxImageCount)),
 		surfaceFormatIt->format,
 		surfaceFormatIt->colorSpace,
-		surfaceCapabilites.currentExtent,
+		swapchainExtent,
 		1,
 		vk::ImageUsageFlagBits::eColorAttachment,
 		vk::SharingMode::eConcurrent,
 		queueIndices,
-		surfaceCapabilites.currentTransform,
+		surfaceCapabilities.currentTransform,
 		vk::CompositeAlphaFlagBitsKHR::eOpaque,
 		presentModes.front(),
 		VK_TRUE
