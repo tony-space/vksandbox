@@ -254,15 +254,26 @@ vk::raii::SwapchainKHR VkApplication::make_swapchain(const vk::raii::PhysicalDev
 	std::vector<vk::SurfaceFormatKHR> surfaceFormats = vkPhysDevice.getSurfaceFormatsKHR(vkSurface);
 	std::vector<vk::PresentModeKHR> presentModes = vkPhysDevice.getSurfacePresentModesKHR(vkSurface);
 
-	auto surfaceFormatIt = std::ranges::find_if(surfaceFormats, [](const vk::SurfaceFormatKHR& surfaceFormat)
-	{
-		return vk::ColorSpaceKHR::eSrgbNonlinear == surfaceFormat.colorSpace && vk::Format::eR8G8B8A8Unorm == surfaceFormat.format;
-	});
-	assert(surfaceFormatIt != surfaceFormats.end());
-	if (surfaceFormatIt == surfaceFormats.end())
-	{
-		throw std::runtime_error("can't find surface format");
-	}
+    static constexpr vk::Format kPreferredFormats[]
+    {
+        vk::Format::eR8G8B8A8Unorm,
+        vk::Format::eB8G8R8A8Unorm
+    };
+    
+    std::vector<vk::SurfaceFormatKHR>::const_iterator surfaceFormatIt = surfaceFormats.begin();
+    for (const auto& preferredFormat : kPreferredFormats)
+    {
+        auto it = std::ranges::find_if(surfaceFormats, [&](const vk::SurfaceFormatKHR& surfaceFormat)
+        {
+            return vk::ColorSpaceKHR::eSrgbNonlinear == surfaceFormat.colorSpace && preferredFormat == surfaceFormat.format;
+        });
+        
+        if (it != surfaceFormats.end())
+        {
+            surfaceFormatIt = it;
+            break;
+        }
+    }
 
 	uint32_t queueIndices[] = { deviceQueueInfo.graphicsQueueIndex, deviceQueueInfo.presentQueueIndex };
 	vk::SwapchainCreateInfoKHR swapchainCreateInfo({},
