@@ -10,20 +10,84 @@
 #include <string_view>
 #include <vector>
 
-using glfw_window_ptr = std::unique_ptr<GLFWwindow, void(*)(GLFWwindow*)>;
-static glfw_window_ptr make_window()
+static const char* kValidationLayers[]{ "VK_LAYER_KHRONOS_validation" };
+
+static const char* kRequiredDeviceExtensions[] =
+{
+	VK_KHR_SWAPCHAIN_EXTENSION_NAME
+};
+
+class VkApplication : public IApplication
+{
+public:
+	VkApplication()
+	{
+		vk::ApplicationInfo applicationInfo("VkSandbox", VK_MAKE_VERSION(1, 0, 0), "No Engine", VK_MAKE_VERSION(1, 0, 0), VK_API_VERSION_1_1);
+		vk::InstanceCreateInfo instanceCreateInfo({}, &applicationInfo);
+		fill_glfw_required_instance_extensions(instanceCreateInfo);
+		fill_validation_layers(instanceCreateInfo);
+
+		vk::raii::Context context;
+		_vkInstance = vk::raii::Instance(context, instanceCreateInfo);
+
+		_glfwWindow = make_window();
+		_vkSurface = create_surface(_vkInstance, _glfwWindow);
+
+		_vkPhysDevice = select_physical_device(_vkInstance);
+		_deviceQueueInfo = make_device(_vkPhysDevice, _vkSurface);
+
+		_vkSwapchain = make_swapchain(_vkPhysDevice, _vkSurface, _deviceQueueInfo);
+	}
+	void run() override
+	{
+		while (!glfwWindowShouldClose(_glfwWindow.get()))
+		{
+			glfwPollEvents();
+		}
+	}
+private:
+	using glfw_window_ptr = std::unique_ptr<GLFWwindow, void(*)(GLFWwindow*)>;
+
+	struct DeviceQueueInfo
+	{
+		vk::raii::Device vkDevice{ nullptr };
+		vk::raii::Queue vkGraphicsQueue{ nullptr };
+		vk::raii::Queue vkPresentQueue{ nullptr };
+		uint32_t graphicsQueueIndex{ 0 };
+		uint32_t presentQueueIndex{ 0 };
+	};
+
+	vk::raii::Instance _vkInstance{ nullptr };
+	glfw_window_ptr _glfwWindow{ nullptr, nullptr };
+	vk::raii::SurfaceKHR _vkSurface{ nullptr };
+	vk::raii::PhysicalDevice _vkPhysDevice{ nullptr };
+	DeviceQueueInfo _deviceQueueInfo;
+	vk::raii::SwapchainKHR _vkSwapchain{ nullptr };
+
+	static glfw_window_ptr make_window();
+	static vk::raii::SurfaceKHR create_surface(const vk::raii::Instance& vkInstance, const glfw_window_ptr& glfwWindow);
+	static const std::vector<vk::LayerProperties>& instance_layer_properties();
+	static void fill_glfw_required_instance_extensions(vk::InstanceCreateInfo& createInfo);
+	static void fill_validation_layers(vk::InstanceCreateInfo& createInfo);
+	static vk::raii::PhysicalDevice select_physical_device(const vk::raii::Instance& vkInstance);
+	static DeviceQueueInfo make_device(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::raii::SurfaceKHR& vkSurface);
+	static vk::raii::SwapchainKHR make_swapchain(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::raii::SurfaceKHR& vkSurface, const DeviceQueueInfo& deviceQueueInfo);
+};
+
+
+VkApplication::glfw_window_ptr VkApplication::make_window()
 {
 	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 	glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
 
-	GLFWwindow* result = glfwCreateWindow(IApplication::kWidth, IApplication::kHeight, "Vulkan window", nullptr, nullptr);
+	GLFWwindow* result = glfwCreateWindow(kWidth, kHeight, "Vulkan window", nullptr, nullptr);
 	assert(result != nullptr);
 	if (result == nullptr)
 	{
 		throw std::runtime_error("glfwCreateWindow failed");
 	}
 
-	if constexpr (IApplication::kDebugBuild)
+	if constexpr (kDebugBuild)
 	{
 		return std::unique_ptr<GLFWwindow, void(*)(GLFWwindow*)>(result, +[](GLFWwindow* ptr)
 		{
@@ -36,7 +100,7 @@ static glfw_window_ptr make_window()
 	}
 }
 
-static vk::raii::SurfaceKHR create_surface(const vk::raii::Instance& vkInstance, const glfw_window_ptr& glfwWindow)
+vk::raii::SurfaceKHR VkApplication::create_surface(const vk::raii::Instance& vkInstance, const glfw_window_ptr& glfwWindow)
 {
 	VkSurfaceKHR vkSurface;
 
@@ -50,13 +114,13 @@ static vk::raii::SurfaceKHR create_surface(const vk::raii::Instance& vkInstance,
 	return vk::raii::SurfaceKHR(vkInstance, vkSurface);
 }
 
-static const std::vector<vk::LayerProperties>& instance_layer_properties()
+const std::vector<vk::LayerProperties>& VkApplication::instance_layer_properties()
 {
 	static std::vector<vk::LayerProperties> props = vk::enumerateInstanceLayerProperties();
 	return props;
 }
 
-static void fill_glfw_required_instance_extensions(vk::InstanceCreateInfo& createInfo)
+void VkApplication::fill_glfw_required_instance_extensions(vk::InstanceCreateInfo& createInfo)
 {
 	uint32_t glfwExtensionCount = 0;
 	const char** glfwExtensions;
@@ -66,12 +130,10 @@ static void fill_glfw_required_instance_extensions(vk::InstanceCreateInfo& creat
 	createInfo.ppEnabledExtensionNames = glfwExtensions;
 }
 
-static void fill_validation_layers(vk::InstanceCreateInfo& createInfo)
+void VkApplication::fill_validation_layers(vk::InstanceCreateInfo& createInfo)
 {
-	if constexpr (IApplication::kDebugBuild)
+	if constexpr (kDebugBuild)
 	{
-		static const char* kValidationLayers[]{ "VK_LAYER_KHRONOS_validation" };
-
 		const auto& layerProperties = instance_layer_properties();
 
 		auto allLayersPresent = std::ranges::all_of(kValidationLayers, [&](std::string_view layer)
@@ -92,13 +154,8 @@ static void fill_validation_layers(vk::InstanceCreateInfo& createInfo)
 	}
 }
 
-static vk::raii::PhysicalDevice select_physical_device(const vk::raii::Instance& vkInstance)
+vk::raii::PhysicalDevice VkApplication::select_physical_device(const vk::raii::Instance& vkInstance)
 {
-	static const char* kRequiredDeviceExtensions[] =
-	{
-		VK_KHR_SWAPCHAIN_EXTENSION_NAME
-	};
-
 	vk::raii::PhysicalDevices physicalDevices(vkInstance);
 
 	auto deviceIt = std::ranges::find_if(physicalDevices, [&](const vk::raii::PhysicalDevice& physDev)
@@ -113,6 +170,7 @@ static vk::raii::PhysicalDevice select_physical_device(const vk::raii::Instance&
 		});
 	});
 
+	assert(deviceIt != physicalDevices.end());
 	if (deviceIt == physicalDevices.end())
 	{
 		throw std::runtime_error("Device not found");
@@ -121,7 +179,7 @@ static vk::raii::PhysicalDevice select_physical_device(const vk::raii::Instance&
 	return *deviceIt;
 }
 
-static auto make_device(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::raii::SurfaceKHR& vkSurface)
+VkApplication::DeviceQueueInfo VkApplication::make_device(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::raii::SurfaceKHR& vkSurface)
 {
 	std::vector<vk::QueueFamilyProperties> queueFamilies = vkPhysDevice.getQueueFamilyProperties();
 
@@ -161,56 +219,91 @@ static auto make_device(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::
 		};
 
 		vk::DeviceCreateInfo deviceCreateInfo = vk::DeviceCreateInfo({}, deviceQueueCreateInfo);
+		deviceCreateInfo.setPEnabledExtensionNames(kRequiredDeviceExtensions);
 		vkDevice = vk::raii::Device(vkPhysDevice, deviceCreateInfo);
 	}
 	else
 	{
 		vk::DeviceQueueCreateInfo deviceQueueCreateInfo({}, graphicsQueueIdx, 1, kQueuePriorities);
 		vk::DeviceCreateInfo deviceCreateInfo = vk::DeviceCreateInfo({}, deviceQueueCreateInfo);
+		deviceCreateInfo.setPEnabledExtensionNames(kRequiredDeviceExtensions);
 		vkDevice = vk::raii::Device(vkPhysDevice, deviceCreateInfo);
 	}
 
-	vk::raii::Queue vkQueue(vkDevice.getQueue(graphicsQueueIdx, 0));
+	vk::raii::Queue vkGraphicsQueue(vkDevice.getQueue(graphicsQueueIdx, 0));
 	vk::raii::Queue vkPresentQueue(vkDevice.getQueue(presentQueueIdx, 0));
 
-	return std::make_tuple(std::move(vkDevice), std::move(vkQueue), std::move(vkPresentQueue));
+	return
+	{
+		.vkDevice = std::move(vkDevice),
+		.vkGraphicsQueue = std::move(vkGraphicsQueue),
+		.vkPresentQueue = std::move(vkPresentQueue),
+		.graphicsQueueIndex = graphicsQueueIdx,
+		.presentQueueIndex = presentQueueIdx
+	};
 }
 
-class VkApplication : public IApplication
+vk::raii::SwapchainKHR VkApplication::make_swapchain(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::raii::SurfaceKHR& vkSurface, const DeviceQueueInfo& deviceQueueInfo)
 {
-public:
-	VkApplication()
+	vk::SurfaceCapabilitiesKHR surfaceCapabilites = vkPhysDevice.getSurfaceCapabilitiesKHR(vkSurface);
+	std::vector<vk::SurfaceFormatKHR> surfaceFormats = vkPhysDevice.getSurfaceFormatsKHR(vkSurface);
+	std::vector<vk::PresentModeKHR> presentModes = vkPhysDevice.getSurfacePresentModesKHR(vkSurface);
+
+	auto surfaceFormatIt = std::ranges::find_if(surfaceFormats, [](const vk::SurfaceFormatKHR& surfaceFormat)
 	{
-		vk::ApplicationInfo applicationInfo("VkSandbox", VK_MAKE_VERSION(1, 0, 0), "No Engine", VK_MAKE_VERSION(1, 0, 0), VK_API_VERSION_1_1);
-		vk::InstanceCreateInfo instanceCreateInfo({}, &applicationInfo);
-		fill_glfw_required_instance_extensions(instanceCreateInfo);
-		fill_validation_layers(instanceCreateInfo);
-
-		vk::raii::Context context;
-		_vkInstance = vk::raii::Instance(context, instanceCreateInfo);
-
-		_glfwWindow = make_window();
-		_surface = create_surface(_vkInstance, _glfwWindow);
-
-		_vkPhysDevice = select_physical_device(_vkInstance);
-		std::tie(_vkDevice, _vkQueue, _vkPresentQueue) = make_device(_vkPhysDevice, _surface);
-	}
-	void run() override
+		return vk::ColorSpaceKHR::eSrgbNonlinear == surfaceFormat.colorSpace && vk::Format::eR8G8B8A8Unorm == surfaceFormat.format;
+	});
+	assert(surfaceFormatIt != surfaceFormats.end());
+	if (surfaceFormatIt == surfaceFormats.end())
 	{
-		while (!glfwWindowShouldClose(_glfwWindow.get()))
-		{
-			glfwPollEvents();
-		}
+		throw std::runtime_error("can't find surface format");
 	}
-private:
-	vk::raii::Instance _vkInstance{ nullptr };
-	glfw_window_ptr _glfwWindow{ nullptr, nullptr };
-	vk::raii::SurfaceKHR _surface{ nullptr };
-	vk::raii::PhysicalDevice _vkPhysDevice{ nullptr };
-	vk::raii::Device _vkDevice{ nullptr };
-	vk::raii::Queue _vkQueue{ nullptr };
-	vk::raii::Queue _vkPresentQueue{ nullptr };
-};
+
+	vk::raii::SwapchainKHR vkSwapchain{ nullptr };
+	if (deviceQueueInfo.graphicsQueueIndex != deviceQueueInfo.presentQueueIndex)
+	{
+		uint32_t queueIndices[] = { deviceQueueInfo.graphicsQueueIndex, deviceQueueInfo.presentQueueIndex };
+		vk::SwapchainCreateInfoKHR swapchainCreateInfo({},
+			vkSurface,
+			std::max(surfaceCapabilites.minImageCount, std::min(surfaceCapabilites.minImageCount + 1, surfaceCapabilites.maxImageCount)),
+			surfaceFormatIt->format,
+			surfaceFormatIt->colorSpace,
+			surfaceCapabilites.currentExtent,
+			1,
+			vk::ImageUsageFlagBits::eColorAttachment,
+			vk::SharingMode::eConcurrent,
+			queueIndices,
+			surfaceCapabilites.currentTransform,
+			vk::CompositeAlphaFlagBitsKHR::eOpaque,
+			presentModes.front(),
+			VK_TRUE
+		);
+
+		vkSwapchain = deviceQueueInfo.vkDevice.createSwapchainKHR(swapchainCreateInfo);
+	}
+	else
+	{
+		vk::SwapchainCreateInfoKHR swapchainCreateInfo({},
+			vkSurface,
+			std::max(surfaceCapabilites.minImageCount, std::min(surfaceCapabilites.minImageCount + 1, surfaceCapabilites.maxImageCount)),
+			surfaceFormatIt->format,
+			surfaceFormatIt->colorSpace,
+			surfaceCapabilites.currentExtent,
+			1,
+			vk::ImageUsageFlagBits::eColorAttachment,
+			vk::SharingMode::eExclusive,
+			deviceQueueInfo.graphicsQueueIndex,
+			surfaceCapabilites.currentTransform,
+			vk::CompositeAlphaFlagBitsKHR::eOpaque,
+			presentModes.front(),
+			VK_TRUE
+		);
+
+		vkSwapchain = deviceQueueInfo.vkDevice.createSwapchainKHR(swapchainCreateInfo);
+	}
+
+	return vkSwapchain;
+}
 
 std::unique_ptr<IApplication, void (*)(IApplication*)> IApplication::make()
 {
