@@ -51,8 +51,7 @@ public:
 		_vkPhysDevice = select_physical_device(_vkInstance);
 		_deviceQueueInfo = make_device(_vkPhysDevice, _vkSurface);
 
-		_vkSwapchain = make_swapchain(_vkPhysDevice, _vkSurface, _deviceQueueInfo);
-		_vkSwapchainImages = _vkSwapchain.getImages();
+		_swapchainInfo = make_swapchain(_vkPhysDevice, _vkSurface, _deviceQueueInfo);
 	}
 	void run() override
 	{
@@ -73,13 +72,21 @@ private:
 		uint32_t presentQueueIndex{ 0 };
 	};
 
+	struct SwapchainInfo
+	{
+		vk::Extent2D extent;
+		vk::Format format;
+		vk::raii::SwapchainKHR vkSwapchain{ nullptr };
+		std::vector<vk::Image> vkSwapchainImages;
+		std::vector<vk::raii::ImageView> vkImageViews;
+	};
+
 	vk::raii::Instance _vkInstance{ nullptr };
 	glfw_window_ptr _glfwWindow{ nullptr, nullptr };
 	vk::raii::SurfaceKHR _vkSurface{ nullptr };
 	vk::raii::PhysicalDevice _vkPhysDevice{ nullptr };
 	DeviceQueueInfo _deviceQueueInfo;
-	vk::raii::SwapchainKHR _vkSwapchain{ nullptr };
-	std::vector<vk::Image> _vkSwapchainImages;
+	SwapchainInfo _swapchainInfo;
 
 	static glfw_window_ptr make_window();
 	static vk::raii::SurfaceKHR create_surface(const vk::raii::Instance& vkInstance, const glfw_window_ptr& glfwWindow);
@@ -88,7 +95,8 @@ private:
 	static void fill_validation_layers(vk::InstanceCreateInfo& createInfo);
 	static vk::raii::PhysicalDevice select_physical_device(const vk::raii::Instance& vkInstance);
 	static DeviceQueueInfo make_device(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::raii::SurfaceKHR& vkSurface);
-	static vk::raii::SwapchainKHR make_swapchain(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::raii::SurfaceKHR& vkSurface, const DeviceQueueInfo& deviceQueueInfo);
+	static SwapchainInfo make_swapchain(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::raii::SurfaceKHR& vkSurface, const DeviceQueueInfo& deviceQueueInfo);
+	//static std::vector<vk::raii::ImageView> make_image_views();
 };
 
 
@@ -249,7 +257,7 @@ VkApplication::DeviceQueueInfo VkApplication::make_device(const vk::raii::Physic
 	};
 }
 
-vk::raii::SwapchainKHR VkApplication::make_swapchain(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::raii::SurfaceKHR& vkSurface, const DeviceQueueInfo& deviceQueueInfo)
+VkApplication::SwapchainInfo VkApplication::make_swapchain(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::raii::SurfaceKHR& vkSurface, const DeviceQueueInfo& deviceQueueInfo)
 {
 	vk::SurfaceCapabilitiesKHR surfaceCapabilities = vkPhysDevice.getSurfaceCapabilitiesKHR(vkSurface);
 	std::vector<vk::SurfaceFormatKHR> surfaceFormats = vkPhysDevice.getSurfaceFormatsKHR(vkSurface);
@@ -310,8 +318,33 @@ vk::raii::SwapchainKHR VkApplication::make_swapchain(const vk::raii::PhysicalDev
 	}
 
 	vk::raii::SwapchainKHR vkSwapchain = deviceQueueInfo.vkDevice.createSwapchainKHR(swapchainCreateInfo);
+	std::vector<vk::Image> swapchainImages = vkSwapchain.getImages();
 
-	return vkSwapchain;
+	std::vector<vk::raii::ImageView> imageViews;
+	imageViews.reserve(swapchainImages.size());
+	std::transform(swapchainImages.begin(), swapchainImages.end(), std::back_inserter(imageViews), [&](const vk::Image& swapchainImage)
+	{
+		vk::ImageViewCreateInfo info({},
+			swapchainImage,
+			vk::ImageViewType::e2D,
+			surfaceFormatIt->format,
+			{},
+			vk::ImageSubresourceRange(
+			vk::ImageAspectFlagBits::eColor,
+			0, 1, 0, 1)
+		);
+
+		return deviceQueueInfo.vkDevice.createImageView(info);
+	});
+
+	return SwapchainInfo
+	{
+		.extent = swapchainExtent,
+		.format = surfaceFormatIt->format,
+		.vkSwapchain = std::move(vkSwapchain),
+		.vkSwapchainImages = std::move(swapchainImages),
+		.vkImageViews = std::move(imageViews)
+	};
 }
 
 std::unique_ptr<IApplication, void (*)(IApplication*)> IApplication::make()
