@@ -8,4 +8,5 @@ add_subdirectory(ext)
 
 include(cxxflags.cmake)
 
+add_subdirectory(shaders)
 add_subdirectory(host)

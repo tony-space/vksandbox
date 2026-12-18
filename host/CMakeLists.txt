@@ -22,3 +22,4 @@ set_property(TARGET ${PROJECT_NAME} PROPERTY CXX_STANDARD 20)
 set_property(TARGET ${PROJECT_NAME} PROPERTY CXX_STANDARD_REQUIRED true)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE CXX_FLAGS glfw glm::glm Vulkan::Vulkan)
+add_dependencies(${PROJECT_NAME} shaders)

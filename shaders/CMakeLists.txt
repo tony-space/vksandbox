@@ -1,0 +1,29 @@
+cmake_minimum_required(VERSION 4.0.3)
+
+project(shaders)
+
+find_package(Vulkan REQUIRED)
+
+set(SHADER_SOURCE_FILES
+	blit1.vert.glsl
+	blit1.frag.glsl
+)
+
+set(SHADER_COMMANDS)
+set(SHADER_PRODUCTS)
+
+foreach(SHADER_SOURCE IN LISTS SHADER_SOURCE_FILES)
+	get_filename_component(SHADER_NAME "${SHADER_SOURCE}" NAME_WLE)
+	set(SHADER_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${SHADER_NAME}.spv")
+	list(APPEND SHADER_COMMANDS COMMAND Vulkan::glslangValidator -V "${CMAKE_CURRENT_SOURCE_DIR}/${SHADER_SOURCE}" -o "${SHADER_OUTPUT}")
+	list(APPEND SHADER_PRODUCTS "${SHADER_OUTPUT}")
+endforeach()
+
+add_custom_target(${PROJECT_NAME} ALL
+	${SHADER_COMMANDS}
+	DEPENDS ${SHADER_SOURCE_FILES}
+	SOURCES ${SHADER_SOURCE_FILES}
+	BYPRODUCTS ${SHADER_PRODUCTS}
+	COMMENT "Compiling Shaders [${PROJECT_NAME}]"
+	VERBATIM
+)
