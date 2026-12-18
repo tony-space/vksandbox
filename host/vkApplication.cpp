@@ -1,11 +1,11 @@
 #include "vkApplication.hpp"
-#include "vulkan/vulkan.hpp"
 
-#include <vulkan/vulkan.hpp>
 #include <vulkan/vulkan_raii.hpp>
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <stdexcept>
 #include <string_view>
@@ -32,10 +32,22 @@ static const char* kRequiredDeviceExtensions[]
 	VK_KHR_SWAPCHAIN_EXTENSION_NAME
 };
 
+static std::vector<char> fetch_binary(const std::filesystem::path& path)
+{
+	std::ifstream stream(path, std::ios_base::binary);
+	assert(!stream.fail());
+	if (stream.fail())
+	{
+		throw std::system_error(std::make_error_code(std::errc::no_such_file_or_directory));
+	}
+
+	return { std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>() };
+}
+
 class VkApplication : public IApplication
 {
 public:
-	VkApplication()
+	VkApplication(const std::filesystem::path& shadersDir)
 	{
 		vk::ApplicationInfo applicationInfo("VkSandbox", VK_MAKE_VERSION(1, 0, 0), "No Engine", VK_MAKE_VERSION(1, 0, 0), VK_API_VERSION_1_1);
 		vk::InstanceCreateInfo instanceCreateInfo({}, &applicationInfo);
@@ -52,6 +64,7 @@ public:
 		_deviceQueueInfo = make_device(_vkPhysDevice, _vkSurface);
 
 		_swapchainInfo = make_swapchain(_vkPhysDevice, _vkSurface, _deviceQueueInfo);
+		create_graphics_pipeline(_deviceQueueInfo.vkDevice, shadersDir);
 	}
 	void run() override
 	{
@@ -96,7 +109,8 @@ private:
 	static vk::raii::PhysicalDevice select_physical_device(const vk::raii::Instance& vkInstance);
 	static DeviceQueueInfo make_device(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::raii::SurfaceKHR& vkSurface);
 	static SwapchainInfo make_swapchain(const vk::raii::PhysicalDevice& vkPhysDevice, const vk::raii::SurfaceKHR& vkSurface, const DeviceQueueInfo& deviceQueueInfo);
-	//static std::vector<vk::raii::ImageView> make_image_views();
+	static void create_graphics_pipeline(const vk::raii::Device& device, const std::filesystem::path& shadersDir);
+	static vk::raii::ShaderModule create_shader_module(const vk::raii::Device& device, const std::vector<char>& bin);
 };
 
 
@@ -347,7 +361,22 @@ VkApplication::SwapchainInfo VkApplication::make_swapchain(const vk::raii::Physi
 	};
 }
 
-std::unique_ptr<IApplication, void (*)(IApplication*)> IApplication::make()
+void VkApplication::create_graphics_pipeline(const vk::raii::Device& device, const std::filesystem::path& shadersDir)
+{
+	vk::raii::ShaderModule vert = create_shader_module(device, fetch_binary(shadersDir / "blit1.vert.spv"));
+	vk::raii::ShaderModule frag = create_shader_module(device, fetch_binary(shadersDir / "blit1.frag.spv"));
+}
+
+vk::raii::ShaderModule VkApplication::create_shader_module(const vk::raii::Device& device, const std::vector<char>& bin)
+{
+	vk::ShaderModuleCreateInfo info;
+	info.codeSize = bin.size();
+	info.pCode = reinterpret_cast<const uint32_t*>(bin.data());
+
+	return { device, info };
+}
+
+std::unique_ptr<IApplication, void (*)(IApplication*)> IApplication::make(const std::filesystem::path& shadersDir)
 {
 	auto glfwStatus = glfwInit();
 	assert(glfwStatus == GLFW_TRUE);
@@ -355,7 +384,7 @@ std::unique_ptr<IApplication, void (*)(IApplication*)> IApplication::make()
 	try
 	{
 		//return std::make_unique<VkApplication>();
-		return std::unique_ptr<IApplication, void (*)(IApplication*)>(new VkApplication(), +[](IApplication* app)
+		return std::unique_ptr<IApplication, void (*)(IApplication*)>(new VkApplication(shadersDir), +[](IApplication* app)
 		{
 			delete app;
 			glfwTerminate();
